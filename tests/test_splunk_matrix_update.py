@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from splunk_matrix_update import (
     get_all_major_minor_versions,
+    get_latest_image,
     get_new_versions,
     get_supported_date,
     add_new_version_stanza,
@@ -33,9 +34,29 @@ def test_get_all_major_minor_versions_extracts_unique_prefixes():
         {"name": "abc123def456"},
         {"name": "9.3.11"},
         {"name": "10.4.0-rc1"},
+        {"name": "10.6.2.5"},
+        {"name": "10.6.2.5-rc1"},
     ]
     result = get_all_major_minor_versions(images)
-    assert sorted(result) == ["10.4", "10.5", "9.3"]
+    assert sorted(result) == ["10.4", "10.5", "10.6", "9.3"]
+
+
+def test_get_latest_image_preserves_four_component_version():
+    images = [
+        {"name": "10.6.2"},
+        {"name": "10.6.2.5"},
+        {"name": "10.6.1.12"},
+        {"name": "10.60.9.9"},
+        {"name": "10.6.99-rc1"},
+    ]
+
+    assert get_latest_image("10.6", images) == "10.6.2.5"
+
+
+def test_get_latest_image_returns_none_when_no_numeric_version_tag_matches():
+    images = [{"name": "10.6.2.5-rc1"}, {"name": "10.60.9.9"}]
+
+    assert get_latest_image("10.6", images) is None
 
 
 def test_get_all_major_minor_versions_empty():
@@ -286,6 +307,38 @@ def test_update_splunk_version_adds_new_minor_and_updates_general(
     # GENERAL updated
     assert config.get("GENERAL", "LATEST") == "10.4"
     assert config.get("GENERAL", "OLDEST") == "9.3"
+
+
+def test_update_splunk_version_preserves_four_component_version_and_build(
+    tmp_path, monkeypatch
+):
+    future_date = (datetime.date.today() + datetime.timedelta(days=3650)).isoformat()
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    conf_path = config_dir / "splunk_matrix.conf"
+    conf_path.write_text(
+        "[GENERAL]\nLATEST = 10.6\nOLDEST = 10.6\n"
+        f"[10.6]\nVERSION = 10.6.2\nBUILD = oldbuild0001\nSUPPORTED = {future_date}\n"
+        "PYTHON39 = true\nPYTHON37 = false\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    docker_images = [
+        {"name": "10.6.2", "images": [{"digest": "sha256-old"}]},
+        {"name": "10.6.2.5", "images": [{"digest": "sha256-current"}]},
+        {"name": "b07ce3b48d58", "images": [{"digest": "sha256-current"}]},
+        {"name": "oldbuild0001", "images": [{"digest": "sha256-old"}]},
+    ]
+
+    with patch(
+        "splunk_matrix_update.get_images_details", return_value=docker_images
+    ):
+        result = update_splunk_version()
+
+    assert result == "True"
+    config = make_config(conf_path.read_text())
+    assert config.get("10.6", "VERSION") == "10.6.2.5"
+    assert config.get("10.6", "BUILD") == "b07ce3b48d58"
 
 
 def test_update_splunk_version_exits_on_unknown_eol_for_new_version(

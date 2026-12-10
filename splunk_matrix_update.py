@@ -8,6 +8,8 @@ from packaging import version
 import requests
 from typing import List, Dict, Optional
 
+SPLUNK_VERSION_TAG_PATTERN = re.compile(r"^\d+\.\d+\.\d+(?:\.\d+)?$")
+
 
 def get_images_details() -> List[Dict]:
     """
@@ -34,16 +36,17 @@ def get_latest_image(stanza: str, images: List[Dict]) -> Optional[str]:
     Returns:
         Optional[str]: The latest image version that matches the stanza pattern, or None if no match is found.
     """
-    stanza_regex = r"\.".join(re.escape(part) for part in stanza.split("."))
-    regex_image = rf"{stanza_regex}\.\d+|{stanza_regex}\.\d+\.\d+"
-    versions = [image["name"] for image in images]
-    filtered_images = re.findall(regex_image, str(versions))
+    stanza_parts = stanza.split(".")
+    if len(stanza_parts) != 2 or not all(part.isdigit() for part in stanza_parts):
+        return None
 
-    if filtered_images:
-        filtered_images = [image.replace("'", "") for image in filtered_images]
-        filtered_images.sort(key=lambda s: list(map(int, s.split("."))))
-        return filtered_images[-1]
-    return None
+    matching_images = [
+        image["name"]
+        for image in images
+        if SPLUNK_VERSION_TAG_PATTERN.fullmatch(image["name"])
+        and image["name"].split(".")[:2] == stanza_parts
+    ]
+    return max(matching_images, key=version.parse) if matching_images else None
 
 
 def is_latest_image(latest_image: str, stanza_image: str) -> bool:
@@ -108,11 +111,12 @@ def get_image_digest(image: str, image_list: List[Dict]) -> Optional[str]:
 def get_all_major_minor_versions(images: List[Dict]) -> List[str]:
     """
     Returns unique major.minor version prefixes found in Docker Hub image tags.
-    Only considers tags matching X.Y.Z (excludes build hashes, 'latest', pre-release).
+    Only considers numeric X.Y.Z or X.Y.Z.N tags (excludes build hashes, 'latest',
+    and pre-release tags).
     """
     seen = set()
     for image in images:
-        if re.match(r"^\d+\.\d+\.\d+$", image["name"]):
+        if SPLUNK_VERSION_TAG_PATTERN.fullmatch(image["name"]):
             parts = image["name"].split(".")
             seen.add(f"{parts[0]}.{parts[1]}")
     return list(seen)
