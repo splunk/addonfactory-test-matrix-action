@@ -106,9 +106,9 @@ def _generate_supported_sc4s(args, path):
                     value = config[section][k]
                 props[k] = value
             if not props.get("docker_registry"):
-                props[
-                    "docker_registry"
-                ] = "ghcr.io/splunk/splunk-connect-for-syslog/container"
+                props["docker_registry"] = (
+                    "ghcr.io/splunk/splunk-connect-for-syslog/container"
+                )
             supported_sc4s.append(
                 {
                     "version": props["version"],

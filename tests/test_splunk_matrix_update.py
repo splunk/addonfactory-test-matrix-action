@@ -330,9 +330,7 @@ def test_update_splunk_version_preserves_four_component_version_and_build(
         {"name": "oldbuild0001", "images": [{"digest": "sha256-old"}]},
     ]
 
-    with patch(
-        "splunk_matrix_update.get_images_details", return_value=docker_images
-    ):
+    with patch("splunk_matrix_update.get_images_details", return_value=docker_images):
         result = update_splunk_version()
 
     assert result == "True"
